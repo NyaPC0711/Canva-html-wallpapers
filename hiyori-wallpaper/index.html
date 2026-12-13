@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ede5d7">
+  <title>ARGON GEMINI — Constructivist Study</title>
+  <style>
+    :root {
+      color-scheme: light;
+      background: #ede5d7;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      background: #ede5d7;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    canvas {
+      display: block;
+      width: min(100vw, 177.7778vh);
+      height: min(56.25vw, 100vh);
+      image-rendering: auto;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="wallpaper" width="2560" height="1440" aria-label="Argon Gemini 构成主义动态壁纸"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      const WIDTH = 2560;
+      const HEIGHT = 1440;
+      const LOOP_SECONDS = 15;
+      const LOOP_COUNT = 12;
+      const TAU = Math.PI * 2;
+      const canvas = document.querySelector("#wallpaper");
+      const context = canvas.getContext("2d", { alpha: false });
+      const referenceImage = new Image();
+      referenceImage.src = "assets/hyr_final.png";
+      const backdrop = document.createElement("canvas");
+      backdrop.width = WIDTH;
+      backdrop.height = HEIGHT;
+      const backdropContext = backdrop.getContext("2d", { alpha: false });
+      const effects = document.createElement("canvas");
+      effects.width = WIDTH;
+      effects.height = HEIGHT;
+      const effectContext = effects.getContext("2d");
+
+      let elapsed = 0;
+      let previousTime = 0;
+      let animationId = 0;
+      let running = true;
+
+      function hashNoise(seed) {
+        let value = seed >>> 0;
+        return () => {
+          value = (value * 1664525 + 1013904223) >>> 0;
+          return value / 4294967296;
+        };
+      }
+
+      const random = hashNoise(42015027);
+      const petals = Array.from({ length: 48 }, () => ({
+        x: 90 + random() * (WIDTH - 180),
+        y: 100 + random() * (HEIGHT - 200),
+        size: 9 + random() * 11,
+        phase: random(),
+        turn: random() * TAU,
+        tint: random() > 0.55,
+      }));
+      const motes = Array.from({ length: 46 }, () => ({
+        x: random() * WIDTH,
+        y: random() * HEIGHT,
+        radius: 1.5 + random() * 3.5,
+        phase: random(),
+      }));
+
+      const phase = seconds => (seconds % LOOP_SECONDS) / LOOP_SECONDS;
+      const wave = (p, harmonic = 1, offset = 0) =>
+        Math.sin((p * harmonic + offset) * TAU);
+
+      function line(ctx, x1, y1, x2, y2, color, width = 2) {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+
+      function drawPaper(ctx) {
+        ctx.fillStyle = "#ede5d7";
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+        if (referenceImage.complete && referenceImage.naturalWidth > 0) {
+          const scale = Math.max(
+            WIDTH / referenceImage.naturalWidth,
+            HEIGHT / referenceImage.naturalHeight,
+          );
+          const imageWidth = referenceImage.naturalWidth * scale;
+          const imageHeight = referenceImage.naturalHeight * scale;
+          ctx.drawImage(
+            referenceImage,
+            (WIDTH - imageWidth) / 2,
+            (HEIGHT - imageHeight) / 2,
+            imageWidth,
+            imageHeight,
+          );
+          ctx.fillStyle = "rgba(248, 231, 219, 0.045)";
+          ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        }
+      }
+
+      function drawOrbit(ctx, p) {
+        const cx = 1280;
+        const cy = 680;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(-0.18);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 690, 690, 0, 0, TAU);
+        ctx.strokeStyle = "rgba(91, 107, 143, 0.34)";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 706, 706, 0, 0, TAU);
+        ctx.strokeStyle = "rgba(220, 105, 151, 0.26)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.save();
+        ctx.beginPath();
+        const angle = p * TAU;
+        ctx.ellipse(0, 0, 690, 566, 0, angle - 0.4, angle + 0.4);
+        ctx.strokeStyle = "rgba(115, 91, 154, 0.62)";
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.restore();
+
+        const orbiters = [
+          { offset: 0, color: "#c76491", size: 19 },
+          { offset: 0.34, color: "#66aeb7", size: 15 },
+          { offset: 0.68, color: "#9178a8", size: 12 },
+        ];
+        for (const orbiter of orbiters) {
+          const orbitAngle = angle + orbiter.offset * TAU;
+          const x = Math.cos(orbitAngle) * 690;
+          const y = Math.sin(orbitAngle) * 566;
+          const twinkle = 0.88 + 0.12 * Math.sin(orbitAngle * 2);
+          const size = orbiter.size * twinkle;
+          ctx.beginPath();
+          ctx.arc(x, y, size * 2.4, 0, TAU);
+          ctx.fillStyle = `${orbiter.color}22`;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(x, y - size);
+          ctx.quadraticCurveTo(x - size * 0.18, y - size * 0.18, x - size, y);
+          ctx.quadraticCurveTo(x - size * 0.18, y + size * 0.18, x, y + size);
+          ctx.quadraticCurveTo(x + size * 0.18, y + size * 0.18, x + size, y);
+          ctx.quadraticCurveTo(x + size * 0.18, y - size * 0.18, x, y - size);
+          ctx.fillStyle = orbiter.color;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(x - size * 0.15, y - size * 0.18, size * 0.16, 0, TAU);
+          ctx.fillStyle = "rgba(255, 249, 239, 0.78)";
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawSakuraPetal(ctx, x, y, size, rotation, tint, alpha) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rotation);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = tint ? "#ca668f" : "#efb5bd";
+        ctx.beginPath();
+        ctx.moveTo(0, size * 0.62);
+        ctx.bezierCurveTo(-size * 0.9, size * 0.1, -size * 0.62, -size * 0.72, 0, -size);
+        ctx.bezierCurveTo(size * 0.62, -size * 0.72, size * 0.9, size * 0.1, 0, size * 0.62);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawPetals(ctx, p) {
+        for (const petal of petals) {
+          const angle = p * TAU + petal.phase * TAU;
+          const x = petal.x + Math.sin(angle) * 34;
+          const y = petal.y + Math.cos(angle * 2) * 28;
+          const faceDistance = ((x - 1220) / 270) ** 2 + ((y - 520) / 245) ** 2;
+          if (faceDistance < 1) continue;
+          const rotation = petal.turn + angle * 1.35;
+          const alpha = 0.22 + 0.12 * (0.5 + 0.5 * Math.sin(angle));
+          drawSakuraPetal(ctx, x, y, petal.size, rotation, petal.tint, alpha);
+        }
+      }
+
+      function drawMotes(ctx, p) {
+        for (const mote of motes) {
+          const angle = p * TAU + mote.phase * TAU;
+          const x = mote.x + Math.sin(angle) * 16;
+          const y = mote.y + Math.cos(angle * 2) * 12;
+          const alpha = 0.16 + 0.14 * (0.5 + 0.5 * Math.sin(angle));
+          ctx.beginPath();
+          ctx.arc(x, y, mote.radius, 0, TAU);
+          ctx.fillStyle = `rgba(255, 248, 238, ${alpha})`;
+          ctx.fill();
+        }
+      }
+
+      function drawCornerSlash(ctx, p) {
+        const legProgress = p < 0.5 ? p * 2 : (1 - p) * 2;
+        const easedProgress = legProgress < 0.5
+          ? 2 * legProgress * legProgress
+          : 1 - ((-2 * legProgress + 2) ** 2) / 2;
+        const verticalTravel = 760 * easedProgress;
+        const sideDrift = 18 * wave(p);
+        const pulse = 0.16 + 0.04 * (0.5 + 0.5 * wave(p));
+        ctx.save();
+        ctx.translate(sideDrift, -verticalTravel);
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = "#d96b98";
+        ctx.beginPath();
+        ctx.moveTo(1216, HEIGHT + 784);
+        ctx.lineTo(1351, HEIGHT + 784);
+        ctx.lineTo(WIDTH + 32, 980);
+        ctx.lineTo(WIDTH + 32, 845);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.globalAlpha = pulse * 0.72;
+        ctx.fillStyle = "#f3b6c6";
+        ctx.beginPath();
+        ctx.moveTo(1376, HEIGHT + 784);
+        ctx.lineTo(1411, HEIGHT + 784);
+        ctx.lineTo(WIDTH + 32, 1175);
+        ctx.lineTo(WIDTH + 32, 1140);
+        ctx.closePath();
+        ctx.fill();
+
+        const glintPosition = 0.5 + 0.42 * wave(p);
+        const glintX = 2050 + glintPosition * 470;
+        const glintY = 1440 - glintPosition * 470;
+        ctx.globalAlpha = 0.25 + 0.2 * (0.5 + 0.5 * wave(p));
+        ctx.shadowColor = "#f3a3bd";
+        ctx.shadowBlur = 22;
+        ctx.fillStyle = "#fff0e9";
+        ctx.beginPath();
+        ctx.ellipse(glintX, glintY, 4, 24, -Math.PI / 4, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawClock(ctx) {
+        const now = new Date();
+        const hours = String(now.getHours()).padStart(2, "0");
+        const minutes = String(now.getMinutes()).padStart(2, "0");
+        const seconds = String(now.getSeconds()).padStart(2, "0");
+
+        ctx.save();
+        ctx.fillStyle = "rgba(248, 239, 225, 0.74)";
+        ctx.fillRect(218, 214, 450, 166);
+        ctx.fillStyle = "#765d78";
+        ctx.beginPath();
+        ctx.arc(238, 243, 5, 0, TAU);
+        ctx.fill();
+
+        ctx.font = "500 18px 'Courier New', monospace";
+        ctx.letterSpacing = "0.2em";
+        ctx.fillText("LOCAL TIME", 255, 249);
+
+        ctx.fillStyle = "#514357";
+        ctx.font = "500 82px 'Courier New', monospace";
+        ctx.letterSpacing = "0.01em";
+        ctx.fillText(`${hours}:${minutes}`, 232, 339);
+
+        ctx.fillStyle = "#b85d87";
+        ctx.font = "500 34px 'Courier New', monospace";
+        ctx.fillText(seconds, 500, 328);
+
+        ctx.fillStyle = "rgba(115, 91, 119, 0.72)";
+        ctx.fillRect(232, 354, 320, 2);
+        ctx.fillStyle = "#c96c94";
+        ctx.fillRect(232, 352, 46, 5);
+        ctx.restore();
+      }
+
+      function maskCharacter(ctx) {
+        ctx.save();
+        ctx.scale(WIDTH / 1536, HEIGHT / 864);
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.beginPath();
+        ctx.moveTo(474, 64);
+        ctx.bezierCurveTo(520, 8, 665, 12, 718, 88);
+        ctx.bezierCurveTo(778, 170, 786, 270, 842, 340);
+        ctx.bezierCurveTo(885, 392, 928, 428, 976, 462);
+        ctx.bezierCurveTo(1032, 512, 1076, 570, 1080, 622);
+        ctx.lineTo(1040, 680);
+        ctx.lineTo(1000, 710);
+        ctx.lineTo(920, 700);
+        ctx.lineTo(860, 742);
+        ctx.lineTo(800, 750);
+        ctx.lineTo(760, 700);
+        ctx.lineTo(680, 670);
+        ctx.lineTo(600, 650);
+        ctx.lineTo(520, 625);
+        ctx.lineTo(420, 610);
+        ctx.lineTo(355, 570);
+        ctx.lineTo(380, 520);
+        ctx.lineTo(440, 480);
+        ctx.lineTo(430, 430);
+        ctx.lineTo(400, 380);
+        ctx.lineTo(385, 330);
+        ctx.lineTo(400, 270);
+        ctx.lineTo(420, 190);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawEffects(p) {
+        const ctx = effectContext;
+        ctx.clearRect(0, 0, WIDTH, HEIGHT);
+        drawOrbit(ctx, p);
+        drawPetals(ctx, p);
+        drawMotes(ctx, p);
+        drawCornerSlash(ctx, p);
+        drawClock(ctx);
+        maskCharacter(ctx);
+      }
+
+      function draw(seconds) {
+        const p = phase(seconds);
+        drawEffects(p);
+        context.clearRect(0, 0, WIDTH, HEIGHT);
+        context.drawImage(backdrop, 0, 0);
+        context.drawImage(effects, 0, 0);
+      }
+
+      referenceImage.addEventListener("load", () => {
+        drawPaper(backdropContext);
+        draw(elapsed);
+      });
+
+      function frame(now) {
+        if (!running) return;
+        if (previousTime) {
+          elapsed += Math.min((now - previousTime) / 1000, 0.05);
+        }
+        previousTime = now;
+        draw(elapsed);
+        animationId = window.requestAnimationFrame(frame);
+      }
+
+      function setRunning(shouldRun) {
+        running = shouldRun;
+        if (running && !animationId) {
+          previousTime = 0;
+          animationId = window.requestAnimationFrame(frame);
+        } else if (!running && animationId) {
+          window.cancelAnimationFrame(animationId);
+          animationId = 0;
+        }
+      }
+
+      document.addEventListener("visibilitychange", () => {
+        setRunning(document.visibilityState === "visible");
+      });
+      if (window.wallpaperRegisterAudioListener) {
+        window.wallpaperRegisterAudioListener(() => {});
+      }
+      if (window.wallpaperPropertyListener) {
+        window.wallpaperPropertyListener.applyUserProperties = () => {};
+      }
+
+      drawPaper(backdropContext);
+      setRunning(true);
+      window.argonGemini = Object.freeze({
+        loopSeconds: LOOP_SECONDS,
+        loopCount: LOOP_COUNT,
+        presentationSeconds: LOOP_SECONDS * LOOP_COUNT,
+        renderAt: seconds => draw(seconds),
+      });
+    })();
+  </script>
+</body>
+</html>
