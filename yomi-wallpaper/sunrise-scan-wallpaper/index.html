@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4ead8">
+  <title>Hiyori — Sunrise Scan</title>
+  <style>
+    :root { color-scheme: light; background: #f4ead8; }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { display: grid; place-items: center; }
+    canvas {
+      display: block;
+      width: min(100vw, 177.7778vh);
+      height: min(56.25vw, 100vh);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="wallpaper" width="2560" height="1440" aria-label="日出滤镜往返扫屏动态壁纸"></canvas>
+  <script>
+    (() => {
+      "use strict";
+
+      const WIDTH = 2560;
+      const HEIGHT = 1440;
+      const SWEEP_SECONDS = 4;
+      const HOLD_SECONDS = 5;
+      const ROUND_TRIP_SECONDS = (SWEEP_SECONDS + HOLD_SECONDS) * 2;
+      const PILLAR_WIDTH = 420;
+      const TAU = Math.PI * 2;
+      const canvas = document.querySelector("#wallpaper");
+      const context = canvas.getContext("2d", { alpha: false });
+      const image = new Image();
+      image.src = "assets/image-1.png";
+
+      const sourceLayer = document.createElement("canvas");
+      sourceLayer.width = WIDTH;
+      sourceLayer.height = HEIGHT;
+      const sourceContext = sourceLayer.getContext("2d");
+
+      const sunriseLayer = document.createElement("canvas");
+      sunriseLayer.width = WIDTH;
+      sunriseLayer.height = HEIGHT;
+      const sunriseContext = sunriseLayer.getContext("2d");
+
+      const transitionLayer = document.createElement("canvas");
+      transitionLayer.width = PILLAR_WIDTH;
+      transitionLayer.height = HEIGHT;
+      const transitionContext = transitionLayer.getContext("2d");
+      let randomSeed = 17052026;
+      const random = () => {
+        randomSeed = (randomSeed * 1664525 + 1013904223) >>> 0;
+        return randomSeed / 4294967296;
+      };
+      const pollen = Array.from({ length: 20 }, (_, index) => ({
+        x: index % 2 === 0 ? 280 + random() * 260 : WIDTH - 540 + random() * 260,
+        y: 150 + random() * (HEIGHT - 300),
+        radius: 2 + random() * 3,
+        phase: random() * TAU,
+      }));
+
+      let startedAt = 0;
+      let animationId = 0;
+      let running = true;
+
+      function drawSource() {
+        sourceContext.clearRect(0, 0, WIDTH, HEIGHT);
+        sourceContext.fillStyle = "#f4ead8";
+        sourceContext.fillRect(0, 0, WIDTH, HEIGHT);
+
+        const scale = Math.max(WIDTH / image.naturalWidth, HEIGHT / image.naturalHeight);
+        const drawWidth = image.naturalWidth * scale;
+        const drawHeight = image.naturalHeight * scale;
+        sourceContext.drawImage(
+          image,
+          (WIDTH - drawWidth) / 2,
+          (HEIGHT - drawHeight) / 2,
+          drawWidth,
+          drawHeight,
+        );
+
+        sunriseContext.clearRect(0, 0, WIDTH, HEIGHT);
+        sunriseContext.save();
+        sunriseContext.filter = "sepia(0.42) saturate(1.24) hue-rotate(-6deg) brightness(1.06) contrast(0.96)";
+        sunriseContext.drawImage(sourceLayer, 0, 0);
+        sunriseContext.restore();
+
+        const sunriseWash = sunriseContext.createLinearGradient(0, 0, WIDTH * 0.72, HEIGHT);
+        sunriseWash.addColorStop(0, "rgba(255, 211, 153, 0.13)");
+        sunriseWash.addColorStop(0.55, "rgba(255, 180, 126, 0.19)");
+        sunriseWash.addColorStop(1, "rgba(244, 126, 121, 0.21)");
+        sunriseContext.fillStyle = sunriseWash;
+        sunriseContext.fillRect(0, 0, WIDTH, HEIGHT);
+      }
+
+      function getSweepState(seconds) {
+        const cycle = seconds % ROUND_TRIP_SECONDS;
+        if (cycle < SWEEP_SECONDS) {
+          const progress = cycle / SWEEP_SECONDS;
+          return {
+            x: WIDTH * progress,
+            opacity: Math.min(1, progress * 8, (1 - progress) * 8),
+          };
+        }
+        if (cycle < SWEEP_SECONDS + HOLD_SECONDS) {
+          return { x: WIDTH, opacity: 0 };
+        }
+        if (cycle < SWEEP_SECONDS * 2 + HOLD_SECONDS) {
+          const progress = (cycle - SWEEP_SECONDS - HOLD_SECONDS) / SWEEP_SECONDS;
+          return {
+            x: WIDTH * (1 - progress),
+            opacity: Math.min(1, progress * 8, (1 - progress) * 8),
+          };
+        }
+        return { x: 0, opacity: 0 };
+      }
+
+      function drawCornerSlashes(seconds) {
+        const cycle = seconds % ROUND_TRIP_SECONDS;
+        const legProgress = cycle < ROUND_TRIP_SECONDS / 2
+          ? cycle / (ROUND_TRIP_SECONDS / 2)
+          : (ROUND_TRIP_SECONDS - cycle) / (ROUND_TRIP_SECONDS / 2);
+        const easedProgress = legProgress < 0.5
+          ? 2 * legProgress * legProgress
+          : 1 - ((-2 * legProgress + 2) ** 2) / 2;
+        const inset = 270 + 520 * easedProgress;
+        const angle = seconds * TAU / ROUND_TRIP_SECONDS;
+        const glow = 0.2 + 0.045 * (0.5 + 0.5 * Math.sin(angle));
+        const drawEdgeSlash = (points, color, alpha) => {
+          context.globalAlpha = alpha;
+          context.fillStyle = color;
+          context.beginPath();
+          context.moveTo(points[0][0], points[0][1]);
+          for (let index = 1; index < points.length; index++) {
+            context.lineTo(points[index][0], points[index][1]);
+          }
+          context.closePath();
+          context.fill();
+        };
+        const makeUpperLeftBand = halfWidth => {
+          const outer = inset + halfWidth * Math.SQRT2;
+          const inner = inset - halfWidth * Math.SQRT2;
+          return [[inner, 0], [outer, 0], [0, outer], [0, inner]];
+        };
+        context.save();
+        drawEdgeSlash(makeUpperLeftBand(78), "#d6a8c7", 0.43);
+        drawEdgeSlash(makeUpperLeftBand(13), "#fff0dc", glow);
+        context.restore();
+
+        context.save();
+        const makeLowerRightBand = halfWidth => makeUpperLeftBand(halfWidth)
+          .map(([x, y]) => [WIDTH - x, HEIGHT - y]);
+        drawEdgeSlash(makeLowerRightBand(78), "#e693a8", 0.43);
+        drawEdgeSlash(makeLowerRightBand(13), "#fff0dc", glow);
+        context.restore();
+      }
+
+      function drawSunriseGlow(seconds, sweepX, halfBand) {
+        const cycleAngle = (seconds % ROUND_TRIP_SECONDS) * TAU / ROUND_TRIP_SECONDS;
+        const radius = 470 + 90 * (0.5 + 0.5 * Math.sin(cycleAngle));
+        context.save();
+        context.beginPath();
+        context.rect(sweepX + halfBand, 0, WIDTH - sweepX - halfBand, HEIGHT);
+        context.clip();
+        const light = context.createRadialGradient(2240, 310, 20, 2240, 310, radius);
+        light.addColorStop(0, "rgba(255, 203, 132, 0.105)");
+        light.addColorStop(0.48, "rgba(255, 196, 145, 0.055)");
+        light.addColorStop(1, "rgba(255, 196, 145, 0)");
+        context.fillStyle = light;
+        context.fillRect(sweepX + halfBand, 0, WIDTH - sweepX - halfBand, HEIGHT);
+        context.restore();
+      }
+
+      function drawPollen(seconds, sweepX, halfBand) {
+        for (const particle of pollen) {
+          const angle = seconds * TAU / 9 + particle.phase;
+          const x = particle.x + Math.sin(angle) * 18;
+          const y = particle.y + Math.sin(angle * 2) * 30;
+          const alpha = 0.14 + 0.08 * (0.5 + 0.5 * Math.sin(angle));
+          const inSunrise = x >= sweepX + halfBand;
+          const color = inSunrise ? "255, 208, 142" : "255, 245, 222";
+          context.save();
+          context.globalAlpha = alpha;
+          context.shadowColor = `rgba(${color}, 0.55)`;
+          context.shadowBlur = particle.radius * 3;
+          context.fillStyle = `rgba(${color}, 0.88)`;
+          context.beginPath();
+          context.arc(x, y, particle.radius, 0, TAU);
+          context.fill();
+          context.restore();
+        }
+      }
+
+      function render(seconds) {
+        const { x: sweepX, opacity: pillarOpacity } = getSweepState(seconds);
+        context.clearRect(0, 0, WIDTH, HEIGHT);
+        context.drawImage(sourceLayer, 0, 0);
+
+        const halfBand = PILLAR_WIDTH / 2;
+        transitionContext.clearRect(0, 0, PILLAR_WIDTH, HEIGHT);
+        transitionContext.globalCompositeOperation = "source-over";
+        transitionContext.drawImage(
+          sunriseLayer,
+          sweepX - halfBand,
+          0,
+          PILLAR_WIDTH,
+          HEIGHT,
+          0,
+          0,
+          PILLAR_WIDTH,
+          HEIGHT,
+        );
+        transitionContext.globalCompositeOperation = "destination-in";
+        const blendMask = transitionContext.createLinearGradient(0, 0, PILLAR_WIDTH, 0);
+        blendMask.addColorStop(0, "rgba(255, 255, 255, 0)");
+        blendMask.addColorStop(1, "rgba(255, 255, 255, 1)");
+        transitionContext.fillStyle = blendMask;
+        transitionContext.fillRect(0, 0, PILLAR_WIDTH, HEIGHT);
+        transitionContext.globalCompositeOperation = "source-over";
+        context.drawImage(transitionLayer, sweepX - halfBand, 0);
+
+        context.save();
+        context.beginPath();
+        context.rect(sweepX + halfBand, 0, WIDTH - sweepX - halfBand, HEIGHT);
+        context.clip();
+        context.drawImage(sunriseLayer, 0, 0);
+        context.restore();
+
+        drawSunriseGlow(seconds, sweepX, halfBand);
+
+        if (pillarOpacity > 0) {
+          context.save();
+          context.globalAlpha = pillarOpacity;
+          const pillarGradient = context.createLinearGradient(sweepX - halfBand, 0, sweepX + halfBand, 0);
+          pillarGradient.addColorStop(0, "rgba(244, 169, 154, 0)");
+          pillarGradient.addColorStop(0.22, "rgba(244, 169, 154, 0.025)");
+          pillarGradient.addColorStop(0.5, "rgba(255, 211, 165, 0.075)");
+          pillarGradient.addColorStop(0.78, "rgba(244, 169, 154, 0.025)");
+          pillarGradient.addColorStop(1, "rgba(244, 169, 154, 0)");
+          context.fillStyle = pillarGradient;
+          context.fillRect(sweepX - halfBand, 0, PILLAR_WIDTH, HEIGHT);
+          context.restore();
+        }
+
+        drawPollen(seconds, sweepX, halfBand);
+        drawCornerSlashes(seconds);
+      }
+
+      function frame(now) {
+        if (!running) return;
+        if (!startedAt) startedAt = now;
+        render((now - startedAt) / 1000);
+        animationId = window.requestAnimationFrame(frame);
+      }
+
+      function setRunning(shouldRun) {
+        running = shouldRun;
+        if (running && !animationId) {
+          startedAt = 0;
+          animationId = window.requestAnimationFrame(frame);
+        } else if (!running && animationId) {
+          window.cancelAnimationFrame(animationId);
+          animationId = 0;
+        }
+      }
+
+      image.addEventListener("load", () => {
+        drawSource();
+        render(0);
+      });
+      document.addEventListener("visibilitychange", () => {
+        setRunning(document.visibilityState === "visible");
+      });
+
+      window.sunriseScan = Object.freeze({
+        sweepSeconds: SWEEP_SECONDS,
+        holdSeconds: HOLD_SECONDS,
+        roundTripSeconds: ROUND_TRIP_SECONDS,
+        renderAt: seconds => render(seconds),
+      });
+
+      if (image.complete && image.naturalWidth > 0) {
+        drawSource();
+        render(0);
+      }
+      animationId = window.requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
